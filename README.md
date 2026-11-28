@@ -13,7 +13,7 @@ government open data:
 ```
 OLLAMA_API_KEY=...
 # optional
-OLLAMA_MODEL=glm-5.3-flash
+OLLAMA_MODEL=deepseek-v4.1-flash
 OLLAMA_HOST=https://ollama.com
 ```
 

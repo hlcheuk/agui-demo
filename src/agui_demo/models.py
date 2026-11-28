@@ -17,7 +17,7 @@ import httpx
 log = logging.getLogger(__name__)
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "https://ollama.com")
-DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "glm-5.3-flash")
+DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "deepseek-v4.1-flash")
 
 
 @dataclass(frozen=True)

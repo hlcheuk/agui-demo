@@ -11,7 +11,7 @@ AGENT_SA="${AGENT_SA:-kmb-agent}"         # service account names (before the @)
 UI_SA="${UI_SA:-kmb-ui}"
 
 SECRET_NAME="${SECRET_NAME:-ollama-api-key}"
-OLLAMA_MODEL="${OLLAMA_MODEL:-glm-5.3-flash}"  # default model in the picker
+OLLAMA_MODEL="${OLLAMA_MODEL:-deepseek-v4.1-flash}"  # default model in the picker
 # Models users may pick (comma-separated ids from src/agui_demo/models.py).
 # Empty = every catalog model the API key can use. Limit it to cap cost.
 LLM_MODELS="${LLM_MODELS:-}"

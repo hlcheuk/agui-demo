@@ -69,7 +69,7 @@ All in `deploy/config.sh`; override with environment variables, e.g.
 |---|---|---|
 | `PROJECT_ID` | current gcloud project | |
 | `REGION` | `asia-east2` | Hong Kong |
-| `OLLAMA_MODEL` | `glm-5.3-flash` | default model in the picker |
+| `OLLAMA_MODEL` | `deepseek-v4.1-flash` | default model in the picker |
 | `LLM_MODELS` | *(all)* | comma-separated models users may pick, e.g. `glm-5.3-flash,gpt-oss:120b`; limit it to cap cost |
 | `AGENT_MAX_INSTANCES` | `1` | see limitations |
 | `UI_MAX_INSTANCES` | `3` | |

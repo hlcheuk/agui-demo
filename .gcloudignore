@@ -1,0 +1,14 @@
+# Files not uploaded to Cloud Build by `gcloud builds submit`.
+.gcloudignore
+.git
+.gitignore
+.claude
+.venv
+.env
+.env.*
+**/__pycache__
+*.py[oc]
+*.stackdump
+ui/node_modules
+ui/.next
+ui/*.tsbuildinfo

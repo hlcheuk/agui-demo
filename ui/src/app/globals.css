@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f4f4f5;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-noto-sans-hk), "PingFang HK", "Microsoft JhengHei", sans-serif;
+
+  /* KMB livery */
+  --color-kmb: #e2001a;
+  --color-kmb-dark: #a50013;
+  --color-kmb-soft: #fdecee;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* Theme CopilotKit's chat with KMB red (send button, focus rings, links).
+   Doubled attribute selector so it wins over CopilotKit's stylesheet, which loads later. */
+[data-copilotkit][data-copilotkit] {
+  --primary: #e2001a;
+  --primary-foreground: #ffffff;
+  --ring: #e2001a;
+  font-family: var(--font-sans);
+}

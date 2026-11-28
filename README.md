@@ -1,0 +1,61 @@
+# agui-demo — KMB bus assistant
+
+A LangGraph agent that answers questions about KMB / Long Win bus routes using live
+government open data:
+
+- **Real-time ETA** — [KMB/LWB ETA API](https://data.gov.hk/tc-data/dataset/hk-td-tis_21-etakmb)
+- **Fares & journey time** — [TD routes and fares](https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-xml) (`ROUTE_BUS.xml`)
+
+## Setup
+
+`.env`:
+
+```
+OLLAMA_API_KEY=...
+# optional
+OLLAMA_MODEL=glm-5.3-flash
+OLLAMA_HOST=https://ollama.com
+```
+
+### Web UI (AG-UI + CopilotKit)
+
+Two terminals:
+
+```
+# 1. Agent server (AG-UI over SSE) -> http://localhost:8000/agent/kmb_bus
+uv sync
+uv run agui-server
+
+# 2. Next.js frontend -> http://localhost:3000
+cd ui
+npm install
+npm run dev
+```
+
+Browser → Next.js `/api/copilotkit` (CopilotRuntime + `LangGraphHttpAgent`) → FastAPI
+`ag-ui-langgraph` endpoint → LangGraph agent. ETA and fare tool results render as cards
+(`useRenderTool` in `ui/src/app/page.tsx`). Set `AGENT_URL` if the agent runs elsewhere.
+
+### Terminal chat
+
+```
+uv run agui-demo
+```
+
+## Layout
+
+- `src/agui_demo/kmb_api.py` — HTTP client + cached static data (routes, stops, fares)
+- `src/agui_demo/tools.py` — tools: `search_route`, `get_route_stops`, `get_bus_eta`,
+  `find_stops`, `get_stop_eta`, `get_route_fare`
+- `src/agui_demo/agent.py` — `StateGraph` (agent ⇄ tools loop), exported as `graph`
+
+Note: fares are full-journey adult fares; section fares for boarding mid-route are not included.
+
+## Deploying to Google Cloud
+
+Cloud Run setup (Dockerfiles, Cloud Build, scripts) is ready but not deployed. See [deploy/README.md](deploy/README.md):
+
+```bash
+./deploy/setup.sh    # once: APIs, image repo, service accounts, Ollama key secret
+./deploy/deploy.sh   # build both images on Cloud Build and deploy to Cloud Run
+```

@@ -1,0 +1,11 @@
+# Agent image only needs pyproject.toml, uv.lock, README.md and src/.
+.git
+.venv
+.env
+.env.*
+**/__pycache__
+*.py[oc]
+*.stackdump
+.claude
+ui
+deploy

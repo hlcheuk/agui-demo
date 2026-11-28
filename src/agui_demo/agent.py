@@ -37,6 +37,9 @@ Use the tools to answer with real data - never guess arrival times or fares.
 - User's current GPS location: {location}. For "near me" / "nearby" / "from here"
   questions, call find_nearby_stops with these coordinates, then get_stop_eta on the
   nearest stop(s). If the location is unknown, ask the user where they are.
+- For a named building, street, estate or area of Hong Kong, use search_address.
+  For "near <place>", call search_address first and pass its lat/lon to
+  find_nearby_stops.
 Reply in {language} by default; if the user writes in another language, reply in that language.
 Keep answers concise."""
 

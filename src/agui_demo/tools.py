@@ -10,6 +10,7 @@ import json
 
 from langchain_core.tools import tool
 
+from agui_demo import als_api
 from agui_demo import kmb_api as api
 
 
@@ -194,6 +195,33 @@ def get_route_fare(route: str) -> str:
     )
 
 
+@tool
+def search_address(query: str, cap: int = 8) -> str:
+    """Search Hong Kong buildings, streets and estates by name in English or Chinese
+    (the government Address Lookup Service). Each match gives building name, street,
+    district, region and lat/lon. For 'near <place name>' questions, take the
+    coordinates of the best match and feed them into find_nearby_stops."""
+    try:
+        hits = als_api.lookup(query, cap)
+    except Exception as exc:  # noqa: BLE001 - surface API errors to the LLM
+        return f"Error: {exc}"
+    if not hits:
+        return f"No address matching {query!r}."
+    lines = []
+    for h in hits:
+        name = " / ".join(x for x in (h["building_en"], h["building_tc"]) if x) or "(no building name)"
+        detail = " / ".join(x for x in (h["street_en"], h["street_tc"], h["estate_en"], h["estate_tc"]) if x)
+        latlon = f" | lat={h['latitude']:.5f} lon={h['longitude']:.5f}" if h["latitude"] and h["longitude"] else ""
+        lines.append(
+            f"{name}"
+            + (f" | {detail}" if detail else "")
+            + f" | district: {h['district_en']} / {h['district_tc']}"
+            + f" | region: {h['region_en']} / {h['region_tc']}"
+            + latlon
+        )
+    return "\n".join(lines)
+
+
 ALL_TOOLS = [
     search_route,
     get_route_stops,
@@ -202,4 +230,5 @@ ALL_TOOLS = [
     find_nearby_stops,
     get_stop_eta,
     get_route_fare,
+    search_address,
 ]

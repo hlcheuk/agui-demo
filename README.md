@@ -45,8 +45,9 @@ uv run agui-demo
 ## Layout
 
 - `src/agui_demo/kmb_api.py` — HTTP client + cached static data (routes, stops, fares)
+- `src/agui_demo/als_api.py` — Address Lookup Service client (HK buildings/streets/regions)
 - `src/agui_demo/tools.py` — tools: `search_route`, `get_route_stops`, `get_bus_eta`,
-  `find_stops`, `get_stop_eta`, `get_route_fare`
+  `find_stops`, `find_nearby_stops`, `get_stop_eta`, `get_route_fare`, `search_address`
 - `src/agui_demo/agent.py` — `StateGraph` (agent ⇄ tools loop), exported as `graph`
 
 Note: fares are full-journey adult fares; section fares for boarding mid-route are not included.

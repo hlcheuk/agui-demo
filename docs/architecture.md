@@ -1,0 +1,92 @@
+# Architecture
+
+The app has two processes (see the [main README](../README.md#web-ui-ag-ui--copilotkit)):
+
+- **Frontend** (`ui/`) — Next.js + CopilotKit. `useRenderTool` in `ui/src/app/page.tsx`
+  turns tool results into cards.
+- **Agent server** (`src/agui_demo/`) — FastAPI exposing the LangGraph agent over
+  [AG-UI](https://docs.ag-ui.com/) SSE.
+
+```
+Browser → Next.js /api/copilotkit (CopilotRuntime + LangGraphHttpAgent)
+        → FastAPI ag-ui-langgraph endpoint (/agent/kmb_bus)
+        → LangGraph agent (agent ⇄ tools loop)
+        → KMB / LWB ETA API, TD routes & fares, HK Address Lookup Service
+```
+
+## LangGraph graph
+
+Generated with LangGraph's built-in renderer — `build_graph().get_graph().draw_mermaid()`
+(the graph is built in `src/agui_demo/agent.py`, `build_graph`):
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	agent(agent)
+	tools(tools<hr/><small><em>__tools = search_route, get_route_stops, get_bus_eta, find_stops, find_nearby_stops, get_stop_eta, get_route_fare, search_address</em></small>)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> agent;
+	agent -.-> __end__;
+	agent -.-> tools;
+	tools --> agent;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+A classic **ReAct loop**:
+
+- **`__start__ → agent`** — `agent_node` builds a `SystemMessage` from the current HK
+  time plus AG-UI context (UI language, GPS location, model chosen in the web UI), then
+  calls the Ollama model with all 8 tools bound.
+- **`agent -. tools_condition .-> tools`** — the dotted conditional edge is taken only
+  when the AI message contains `tool_calls`. Otherwise `agent -.-> __end__` and the
+  reply is the user-facing answer.
+- **`tools → agent`** — `ToolNode(ALL_TOOLS)` runs the requested tools (`search_route`,
+  `get_route_stops`, `get_bus_eta`, `find_stops`, `find_nearby_stops`, `get_stop_eta`,
+  `get_route_fare`, `search_address`) and appends `ToolMessage`s, looping until the
+  model answers without tool calls.
+
+### State
+
+`AgentState` (`agent.py`) carries:
+
+- `messages` — annotated with `add_messages`, so LLM and tool messages accumulate.
+- `"ag-ui"` — where `ag-ui-langgraph` puts frontend context (`useAgentContext` in the
+  UI): `ui_language`, `user_location`, `llm_model`. Read via `_context()` in
+  `agent_node`; unknown model names fall back to the default.
+
+### Persistence
+
+`server.py` compiles the graph with `InMemorySaver`, keyed by `thread_id` — the
+checkpointer is what gives the AG-UI endpoint per-thread conversation memory. It is
+per-process: replicas (or a restart) do not share history; `deploy/README.md` notes the
+implications for Cloud Run.
+
+## Gotcha: Ollama tool-call streaming
+
+`StreamingChatOllama` (`agent.py`) is required for AG-UI, not a nicety. Ollama sends each
+tool call as a single chunk (name + args together), but `ag-ui-langgraph` treats a chunk
+carrying a name as `TOOL_CALL_START` only — args would never stream as
+`TOOL_CALL_ARGS`, so the UI would show tool calls with no arguments. The wrapper splits
+each chunk into separate start/args chunks and re-indexes them (`itertools.count`) so
+LangChain merges them back together. If you swap the model backend, re-test tool-call
+rendering in the UI before removing it.
+
+The same class also enables `reasoning=True`, which surfaces the model's thinking as
+AG-UI `REASONING_*` events in the UI.
+
+## Regenerating the diagram
+
+```bash
+uv run python -c "from agui_demo.agent import build_graph; print(build_graph().get_graph().draw_mermaid())"
+```
+
+Variants: `.print_ascii()` for ASCII art; `.draw_mermaid_png()` to render an image
+(via mermaid.ink — needs network access); pass `xray=True` to `get_graph()` to also show
+subgraph internals once you add nested graphs.

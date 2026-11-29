@@ -42,6 +42,8 @@ Browser → Next.js `/api/copilotkit` (CopilotRuntime + `LangGraphHttpAgent`) �
 uv run agui-demo
 ```
 
+See [docs/](docs/README.md) for system architecture (incl. the LangGraph graph diagram).
+
 ## Layout
 
 - `src/agui_demo/kmb_api.py` — HTTP client + cached static data (routes, stops, fares)

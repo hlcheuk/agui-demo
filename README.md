@@ -34,7 +34,7 @@ npm run dev
 
 Browser → Next.js `/api/copilotkit` (CopilotRuntime + `LangGraphHttpAgent`) → FastAPI
 `ag-ui-langgraph` endpoint → LangGraph agent. ETA and fare tool results render as cards
-(`useRenderTool` in `ui/src/app/page.tsx`). Set `AGENT_URL` if the agent runs elsewhere.
+(`useRenderTool` in `ui/src/components/BusAssistant.tsx`). Set `AGENT_URL` if the agent runs elsewhere.
 
 ### Terminal chat
 

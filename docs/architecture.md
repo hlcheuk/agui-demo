@@ -2,7 +2,7 @@
 
 The app has two processes (see the [main README](../README.md#web-ui-ag-ui--copilotkit)):
 
-- **Frontend** (`ui/`) — Next.js + CopilotKit. `useRenderTool` in `ui/src/app/page.tsx`
+- **Frontend** (`ui/`) — Next.js + CopilotKit. `useRenderTool` in `ui/src/components/BusAssistant.tsx`
   turns tool results into cards.
 - **Agent server** (`src/agui_demo/`) — FastAPI exposing the LangGraph agent over
   [AG-UI](https://docs.ag-ui.com/) SSE.

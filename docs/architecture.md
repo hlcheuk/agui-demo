@@ -89,9 +89,9 @@ journey: a pin at both ends, a search circle around each, every route looked up.
 
 | Layer | Written by | Drawn as |
 |---|---|---|
-| `routes` | `get_route_stops`, `get_bus_eta` | a line per route, own colour, plus a legend |
-| `stops` | `find_stops`, `find_nearby_stops` | stop markers |
-| `areas` | `find_nearby_stops` | dashed search circles |
+| `routes` | `get_route_stops`, `get_bus_eta` | a line per route, own colour, plus a legend; unrecommended ones hidden |
+| `stops` | `find_stops`, `find_nearby_stops` | stop markers (only on shown routes, if any) |
+| `areas` | `find_nearby_stops` | dashed search circles (only when no routes) |
 | `places` | `search_address` | pins with labels |
 | `arrivals` | `get_bus_eta`, `get_stop_eta` | ETA badge per stop, ETAs in its popup |
 | `selected_stop` | the UI (stop click) | dark ring + "Selected stop" chip |
@@ -103,8 +103,14 @@ journey: a pin at both ends, a search circle around each, every route looked up.
   draws nothing ("how much is it?") leaves the map as it is.
 - **Recommended vs. looked-up routes:** the agent often looks up candidates it then
   rejects. When it answers the question that drew the map, `agent_node` stores the drawn
-  route numbers its answer mentions in `answer_routes`; the UI draws those bold and the
-  others as faint dashed lines without stop markers (still in the legend).
+  route numbers its answer mentions in `answer_routes`.
+- **What is drawn** (`visibleMap` in `ui/src/lib/map-state.ts`): the state keeps
+  everything; the UI draws a view of it. Once routes are on the map they are the
+  subject: routes the answer didn't recommend are hidden (the legend's "show other
+  routes" adds them back as dashed lines), and only stops those routes pass are shown,
+  so nearby-stop results, their search circles and badges elsewhere are hidden, and
+  ETA badges list only those routes. Place pins stay. Without routes ("buses near me")
+  everything is drawn. Recommended routes get the first colours (KMB red first).
 - The LLM still sees only the tools' text; `map_state.describe()` adds one line to the
   system prompt saying what's on the map and which stop the user selected, so "here"
   means that stop. The stop popup's buttons send such a question

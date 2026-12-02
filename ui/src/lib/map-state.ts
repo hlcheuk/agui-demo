@@ -62,13 +62,45 @@ const ROUTE_COLORS = ["#e2001a", "#2563eb", "#16a34a", "#9333ea", "#ea580c", "#0
 
 export type RouteStyle = { color: string; emphasis: "normal" | "strong" | "faded" };
 
-/** Colour per route (in the order the agent looked them up) and whether the answer used it. */
+/**
+ * The part of the shared map that is drawn. The state keeps everything the agent found;
+ * once routes are on the map they are the subject, so:
+ * - routes the answer didn't recommend ("faded") are hidden unless `showOthers`;
+ * - only stops those routes pass (plus the selected stop) are shown, so nearby-stop
+ *   results and their search circles go, and ETA badges list only those routes.
+ * Without routes (e.g. "buses near me") everything is shown.
+ */
+export function visibleMap(map: MapState, styles: Map<string, RouteStyle>, showOthers: boolean): MapState {
+  const routes = values(map.routes);
+  const main = routes.filter((r) => styles.get(r.key)?.emphasis !== "faded");
+  if (!main.length) return map;
+  const shown = showOthers ? routes : main;
+  const onRoute = new Set(main.flatMap((r) => r.stops.map((s) => s.stop_id)));
+  const numbers = new Set(main.map((r) => r.route));
+  const keep = <T>(layer: Record<string, T> | null | undefined, ok: (item: T) => boolean) =>
+    Object.fromEntries(Object.entries(layer ?? {}).filter(([, item]) => ok(item)));
+  const arrivals = Object.fromEntries(
+    Object.entries(map.arrivals ?? {})
+      .filter(([id]) => onRoute.has(id))
+      .map(([id, a]) => [id, { ...a, routes: a.routes.filter((r) => numbers.has(r.route)) }] as const)
+      .filter(([, a]) => a.routes.length > 0),
+  );
+  return {
+    ...map,
+    routes: Object.fromEntries(shown.map((r) => [r.key, r])),
+    stops: keep(map.stops, (s) => onRoute.has(s.stop_id)),
+    areas: null,
+    arrivals,
+  };
+}
+
+/**
+ * Whether the answer used each route, and its colour: recommended routes first (in the
+ * order the agent looked them up), so the journey gets KMB red and the clearest colours.
+ */
 export function routeStyles(map: MapState): Map<string, RouteStyle> {
   const answer = new Set(map.answer_routes ?? []);
-  const styles = new Map<string, RouteStyle>();
-  values(map.routes).forEach((r, i) => {
-    const emphasis = !answer.size ? "normal" : answer.has(r.route) ? "strong" : "faded";
-    styles.set(r.key, { color: ROUTE_COLORS[i % ROUTE_COLORS.length], emphasis });
-  });
-  return styles;
+  const emphasis = (r: RouteLayer): RouteStyle["emphasis"] => (!answer.size ? "normal" : answer.has(r.route) ? "strong" : "faded");
+  const ordered = values(map.routes).sort((a, b) => Number(emphasis(a) === "faded") - Number(emphasis(b) === "faded"));
+  return new Map(ordered.map((r, i) => [r.key, { color: ROUTE_COLORS[i % ROUTE_COLORS.length], emphasis: emphasis(r) }]));
 }

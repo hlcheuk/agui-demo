@@ -5,12 +5,12 @@
 
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap } from "react-leaflet";
 import { EtaList, RoutePlate } from "@/components/cards";
 import { bilingual, useI18n } from "@/lib/i18n";
 import type { Coords } from "@/lib/location";
-import { routeStyles, values, type MapState, type RouteLayer, type RouteStyle, type StopArrivals, type StopPoint } from "@/lib/map-state";
+import { routeStyles, values, visibleMap, type MapState, type RouteLayer, type RouteStyle, type StopArrivals, type StopPoint } from "@/lib/map-state";
 
 const HK_CENTER: [number, number] = [22.33, 114.15];
 const KMB_RED = "#e2001a";
@@ -70,10 +70,18 @@ function ResizeWatcher() {
   return null;
 }
 
-/** Which colour is which route; click one to zoom to it. Routes the answer used come first. */
-function RouteLegend({ routes, styles }: { routes: RouteLayer[]; styles: Map<string, RouteStyle> }) {
+/**
+ * Which colour is which route; click one to zoom to it. Routes the answer didn't
+ * recommend are listed (and drawn) only after "show other routes".
+ */
+function RouteLegend({ routes, styles, showOthers, onToggleOthers }: {
+  routes: RouteLayer[];
+  styles: Map<string, RouteStyle>;
+  showOthers: boolean;
+  onToggleOthers: () => void;
+}) {
   const leaflet = useMap();
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Clicks and scrolls on the legend shouldn't pan or zoom the map underneath.
@@ -82,8 +90,10 @@ function RouteLegend({ routes, styles }: { routes: RouteLayer[]; styles: Map<str
     L.DomEvent.disableScrollPropagation(ref.current);
   }, [routes.length]);
   if (!routes.length) return null;
+  const others = routes.filter((r) => styles.get(r.key)!.emphasis === "faded");
+  const listed = routes.filter((r) => showOthers || styles.get(r.key)!.emphasis !== "faded");
   const rank = { strong: 0, normal: 1, faded: 2 };
-  const sorted = [...routes].sort((a, b) => rank[styles.get(a.key)!.emphasis] - rank[styles.get(b.key)!.emphasis]);
+  const sorted = listed.sort((a, b) => rank[styles.get(a.key)!.emphasis] - rank[styles.get(b.key)!.emphasis]);
   return (
     <div
       ref={ref}
@@ -107,6 +117,15 @@ function RouteLegend({ routes, styles }: { routes: RouteLayer[]; styles: Map<str
           </button>
         );
       })}
+      {others.length > 0 && (
+        <button
+          type="button"
+          onClick={onToggleOthers}
+          className="w-full rounded-lg px-1.5 py-1 text-left text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+        >
+          {showOthers ? t.map.hideOthers : t.map.showOthers(others.length)}
+        </button>
+      )}
     </div>
   );
 }
@@ -116,6 +135,8 @@ function etaBadgeIcon(stop: StopArrivals, label: (minutes: number | null) => str
     .map((r) => ({ route: r.route, eta: r.etas.find((e) => e.time !== null) }))
     .filter((r) => r.eta)
     .sort((a, b) => (a.eta!.minutes ?? 99) - (b.eta!.minutes ?? 99))
+    // A stop can list a route twice (e.g. two service variants): keep its soonest bus.
+    .filter((r, i, all) => all.findIndex((o) => o.route === r.route) === i)
     .slice(0, 2);
   const rows = next.length
     ? next.map((r) => `<div><b>${escapeHtml(r.route)}</b> ${escapeHtml(label(r.eta!.minutes))}</div>`).join("")
@@ -179,11 +200,17 @@ function StopPopup({ stop, arrivals, actions, busy, onAsk }: {
   );
 }
 
-export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, onAsk }: Props) {
+export default function BusMap({ map: state, userCoords, busy, onSelect, actionsFor, onAsk }: Props) {
   const { lang, t } = useI18n();
+  const styles = useMemo(() => routeStyles(state), [state]);
+  // "Show other routes" lasts until the next answer.
+  const answerKey = (state.answer_routes ?? []).join(",");
+  const [others, setOthers] = useState({ answer: answerKey, show: false });
+  const showOthers = others.answer === answerKey && others.show;
+  // Everything below draws only the visible part of the shared map.
+  const map = useMemo(() => visibleMap(state, styles, showOthers), [state, styles, showOthers]);
   const selectedId = map.selected_stop?.stop_id;
   const arrivals = map.arrivals ?? {};
-  const styles = useMemo(() => routeStyles(map), [map]);
   // Faded routes first, so the routes the answer uses are drawn on top.
   const routes = useMemo(() => {
     const rank = { faded: 0, normal: 1, strong: 2 };
@@ -246,7 +273,12 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
           />
         );
       })}
-      <RouteLegend routes={routes} styles={styles} />
+      <RouteLegend
+        routes={values(state.routes)}
+        styles={styles}
+        showOthers={showOthers}
+        onToggleOthers={() => setOthers({ answer: answerKey, show: !showOthers })}
+      />
 
       {userCoords && (
         <CircleMarker

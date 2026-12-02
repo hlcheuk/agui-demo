@@ -36,6 +36,10 @@ Browser → Next.js `/api/copilotkit` (CopilotRuntime + `LangGraphHttpAgent`) �
 `ag-ui-langgraph` endpoint → LangGraph agent. ETA and fare tool results render as cards
 (`useRenderTool` in `ui/src/components/BusAssistant.tsx`). Set `AGENT_URL` if the agent runs elsewhere.
 
+A live map beside the chat shows routes, nearby stops, searched places and ETAs as the
+agent finds them, using AG-UI shared state; click a stop and "here" means that stop in
+the next question. See [Shared map state](docs/architecture.md#shared-map-state-ag-ui-state-sync).
+
 ### Terminal chat
 
 ```
@@ -50,7 +54,9 @@ See [docs/](docs/README.md) for system architecture (incl. the LangGraph graph d
 - `src/agui_demo/als_api.py` — Address Lookup Service client (HK buildings/streets/regions)
 - `src/agui_demo/tools.py` — tools: `search_route`, `get_route_stops`, `get_bus_eta`,
   `find_stops`, `find_nearby_stops`, `get_stop_eta`, `get_route_fare`, `search_address`
+- `src/agui_demo/map_state.py` — the map shared with the web UI as AG-UI state
 - `src/agui_demo/agent.py` — `StateGraph` (agent ⇄ tools loop), exported as `graph`
+- `ui/src/components/MapPanel.tsx`, `BusMap.tsx` — the map (Leaflet) reading and writing that state
 
 Note: fares are full-journey adult fares; section fares for boarding mid-route are not included.
 

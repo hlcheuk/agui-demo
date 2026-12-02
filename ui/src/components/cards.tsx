@@ -71,7 +71,7 @@ function CardHeader({ plate, title, subtitle }: { plate: React.ReactNode; title:
   );
 }
 
-function EtaList({ etas }: { etas: Eta[] }) {
+export function EtaList({ etas }: { etas: Eta[] }) {
   const { lang, t } = useI18n();
   if (!etas.length) return <div className="text-zinc-500">{t.noBus}</div>;
   return (

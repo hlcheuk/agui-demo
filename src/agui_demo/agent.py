@@ -9,16 +9,18 @@ import os
 from collections.abc import AsyncIterator, Iterator
 
 from dotenv import load_dotenv
-from langchain_core.messages import AIMessageChunk, AnyMessage, SystemMessage
+from langchain_core.messages import AIMessageChunk, AnyMessage, HumanMessage, SystemMessage
 from langchain_core.outputs import ChatGenerationChunk
+from langchain_core.runnables import RunnableConfig
 from langchain_ollama import ChatOllama
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.types import Command
 from typing_extensions import Annotated, NotRequired, TypedDict
 
-from agui_demo import models
+from agui_demo import map_state, models
 from agui_demo.kmb_api import now_hk
 from agui_demo.tools import ALL_TOOLS
 
@@ -40,6 +42,8 @@ Use the tools to answer with real data - never guess arrival times or fares.
 - For a named building, street, estate or area of Hong Kong, use search_address.
   For "near <place>", call search_address first and pass its lat/lon to
   find_nearby_stops.
+- A map next to the chat shows what your tools find (routes, stops, places, arrivals);
+  you don't need to describe locations in detail. {map}
 Reply in {language} by default; if the user writes in another language, reply in that language.
 Keep answers concise."""
 
@@ -47,9 +51,14 @@ DEFAULT_LANGUAGE = "Traditional Chinese (Hong Kong Cantonese, 繁體中文)"
 
 # "ag-ui" is where ag-ui-langgraph puts frontend context (e.g. the UI language);
 # it isn't a valid identifier, hence the functional TypedDict syntax.
+# "map" is shared with the web UI as AG-UI state (see map_state.py).
 AgentState = TypedDict(
     "AgentState",
-    {"messages": Annotated[list[AnyMessage], add_messages], "ag-ui": NotRequired[dict]},
+    {
+        "messages": Annotated[list[AnyMessage], add_messages],
+        "map": NotRequired[Annotated[dict, map_state.merge_map]],
+        "ag-ui": NotRequired[dict],
+    },
 )
 
 
@@ -129,17 +138,49 @@ async def agent_node(state: AgentState) -> dict:
             now=now_hk().strftime("%Y-%m-%d %A %H:%M"),
             language=_context(state, "ui_language") or DEFAULT_LANGUAGE,
             location=_context(state, "user_location") or "unknown",
+            map=map_state.describe(state.get("map")),
         )
     )
     # The model picked in the web UI; anything not offered falls back to the default.
     llm = _llm(models.resolve(_context(state, "llm_model")))
-    return {"messages": [await llm.ainvoke([system, *state["messages"]])]}
+    update: dict = {"messages": [await llm.ainvoke([system, *state["messages"]])]}
+    # A new question: last question's arrival times are stale, take them off the map.
+    # (The whole map is returned for the same reason as in tools_node.)
+    if isinstance(state["messages"][-1], HumanMessage) and (state.get("map") or {}).get("arrivals"):
+        update["map"] = {**state["map"], "arrivals": None}
+    return update
+
+
+_tool_node = ToolNode(ALL_TOOLS)
+
+
+async def tools_node(state: AgentState, config: RunnableConfig) -> dict:
+    """Run the requested tools and merge their updates into one dict.
+
+    Tools that draw on the map return Commands, so ToolNode returns a list. ag-ui-langgraph
+    only picks up a node's output as new state (and streams it as STATE_SNAPSHOT) when it
+    is a dict; as a list, the map would reach the UI only once the whole run finished.
+    The whole map is returned (not just the changed layers) because ag-ui-langgraph
+    shallow-merges node output into the snapshot it streams, bypassing merge_map."""
+    out = await _tool_node.ainvoke(state, config)
+    if isinstance(out, dict):
+        return out
+    update: dict = {"messages": []}
+    new_map = None
+    for item in out:
+        part = item.update if isinstance(item, Command) else item
+        update["messages"] += part.get("messages", [])
+        if "map" in part:
+            new_map = map_state.merge_map(new_map, part["map"])
+    if new_map is not None:
+        update["map"] = map_state.merge_map(state.get("map"), new_map)
+    return update
 
 
 def build_graph(checkpointer=None):
     builder = StateGraph(AgentState)
     builder.add_node("agent", agent_node)
-    builder.add_node("tools", ToolNode(ALL_TOOLS))
+    builder.add_node("tools", tools_node)
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", tools_condition, {"tools": "tools", END: END})
     builder.add_edge("tools", "agent")

@@ -143,11 +143,22 @@ async def agent_node(state: AgentState) -> dict:
     )
     # The model picked in the web UI; anything not offered falls back to the default.
     llm = _llm(models.resolve(_context(state, "llm_model")))
-    update: dict = {"messages": [await llm.ainvoke([system, *state["messages"]])]}
-    # A new question: last question's arrival times are stale, take them off the map.
-    # (The whole map is returned for the same reason as in tools_node.)
-    if isinstance(state["messages"][-1], HumanMessage) and (state.get("map") or {}).get("arrivals"):
-        update["map"] = {**state["map"], "arrivals": None}
+    reply = await llm.ainvoke([system, *state["messages"]])
+    update: dict = {"messages": [reply]}
+    # Map bookkeeping (see map_state.py). The whole map is returned, as in tools_node.
+    current = state.get("map") or {}
+    changes: dict = {}
+    if isinstance(state["messages"][-1], HumanMessage):
+        # A new question: its first drawing will start a fresh map.
+        changes["question"] = sum(isinstance(m, HumanMessage) for m in state["messages"])
+    question = changes.get("question", current.get("question"))
+    if not reply.tool_calls and current.get("routes") and current.get("drawn_for") == question:
+        # The answer to the question that drew the map: highlight the routes it
+        # recommends among those looked up. (A follow-up that drew nothing, like
+        # "how much is it?", keeps the highlight.)
+        changes["answer_routes"] = map_state.routes_mentioned(current["routes"], reply.text)
+    if changes:
+        update["map"] = {**current, **changes}
     return update
 
 
@@ -166,14 +177,14 @@ async def tools_node(state: AgentState, config: RunnableConfig) -> dict:
     if isinstance(out, dict):
         return out
     update: dict = {"messages": []}
-    new_map = None
+    drawn = None
     for item in out:
         part = item.update if isinstance(item, Command) else item
         update["messages"] += part.get("messages", [])
         if "map" in part:
-            new_map = map_state.merge_map(new_map, part["map"])
-    if new_map is not None:
-        update["map"] = map_state.merge_map(state.get("map"), new_map)
+            drawn = map_state.merge_map(drawn, part["map"])
+    if drawn is not None:
+        update["map"] = map_state.add_drawing(state.get("map"), drawn)
     return update
 
 

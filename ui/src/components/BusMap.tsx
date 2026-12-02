@@ -5,12 +5,12 @@
 
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap } from "react-leaflet";
 import { EtaList, RoutePlate } from "@/components/cards";
 import { bilingual, useI18n } from "@/lib/i18n";
 import type { Coords } from "@/lib/location";
-import type { MapState, StopArrivals, StopPoint } from "@/lib/map-state";
+import { routeStyles, values, type MapState, type RouteLayer, type RouteStyle, type StopArrivals, type StopPoint } from "@/lib/map-state";
 
 const HK_CENTER: [number, number] = [22.33, 114.15];
 const KMB_RED = "#e2001a";
@@ -36,13 +36,12 @@ function FitToLayers({ map }: { map: MapState }) {
   const leaflet = useMap();
   const points = useMemo(() => {
     const pts: [number, number][] = [];
-    map.route?.stops.forEach((s) => pts.push([s.lat, s.lon]));
-    map.stops?.forEach((s) => pts.push([s.lat, s.lon]));
-    if (map.place) pts.push([map.place.lat, map.place.lon]);
-    Object.values(map.arrivals ?? {}).forEach((s) => pts.push([s.lat, s.lon]));
+    values(map.routes).forEach((r) => r.stops.forEach((s) => pts.push([s.lat, s.lon])));
+    [...values(map.stops), ...values(map.places), ...values(map.arrivals)].forEach((p) => pts.push([p.lat, p.lon]));
     return pts;
-  }, [map.route, map.stops, map.place, map.arrivals]);
-  const single = map.route && Object.values(map.arrivals ?? {}).length === 1 ? Object.values(map.arrivals!)[0] : null;
+  }, [map.routes, map.stops, map.places, map.arrivals]);
+  const arrivals = values(map.arrivals);
+  const single = values(map.routes).length === 1 && arrivals.length === 1 ? arrivals[0] : null;
   // Fit only when the set of shown things changes (ETAs refreshing shouldn't move the map).
   const key = points.map((p) => p.join(",")).join(";");
   useEffect(() => {
@@ -69,6 +68,47 @@ function ResizeWatcher() {
     return () => observer.disconnect();
   }, [leaflet]);
   return null;
+}
+
+/** Which colour is which route; click one to zoom to it. Routes the answer used come first. */
+function RouteLegend({ routes, styles }: { routes: RouteLayer[]; styles: Map<string, RouteStyle> }) {
+  const leaflet = useMap();
+  const { lang } = useI18n();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Clicks and scrolls on the legend shouldn't pan or zoom the map underneath.
+    if (!ref.current) return;
+    L.DomEvent.disableClickPropagation(ref.current);
+    L.DomEvent.disableScrollPropagation(ref.current);
+  }, [routes.length]);
+  if (!routes.length) return null;
+  const rank = { strong: 0, normal: 1, faded: 2 };
+  const sorted = [...routes].sort((a, b) => rank[styles.get(a.key)!.emphasis] - rank[styles.get(b.key)!.emphasis]);
+  return (
+    <div
+      ref={ref}
+      className="absolute bottom-6 left-2 z-[1000] max-h-[45%] max-w-[70%] overflow-y-auto rounded-xl bg-white/95 p-1 shadow dark:bg-zinc-900/95"
+    >
+      {sorted.map((r) => {
+        const style = styles.get(r.key)!;
+        const [dest] = bilingual(lang, r.dest_tc, r.dest_en);
+        return (
+          <button
+            key={r.key}
+            type="button"
+            onClick={() => leaflet.flyToBounds(L.latLngBounds(r.stops.map((s) => [s.lat, s.lon])), { padding: [32, 32], duration: 0.8 })}
+            className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+              style.emphasis === "faded" ? "opacity-50" : ""
+            }`}
+          >
+            <span className="h-1.5 w-5 shrink-0 rounded-full" style={{ background: style.color }} />
+            <RoutePlate route={r.route} size="sm" />
+            <span className="truncate text-zinc-600 dark:text-zinc-300">→ {dest}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function etaBadgeIcon(stop: StopArrivals, label: (minutes: number | null) => string, side: "left" | "right") {
@@ -143,6 +183,12 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
   const { lang, t } = useI18n();
   const selectedId = map.selected_stop?.stop_id;
   const arrivals = map.arrivals ?? {};
+  const styles = useMemo(() => routeStyles(map), [map]);
+  // Faded routes first, so the routes the answer uses are drawn on top.
+  const routes = useMemo(() => {
+    const rank = { faded: 0, normal: 1, strong: 2 };
+    return values(map.routes).sort((a, b) => rank[styles.get(a.key)!.emphasis] - rank[styles.get(b.key)!.emphasis]);
+  }, [map.routes, styles]);
   // Badges of nearby stops would overlap: stops west of the middle get theirs on the left.
   const lons = Object.values(arrivals).map((a) => a.lon).sort((a, b) => a - b);
   const midLon = lons.length > 1 ? (lons[0] + lons[lons.length - 1]) / 2 : Infinity;
@@ -150,9 +196,13 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
   // One marker per stop: route stops, then search/nearby stops, then stops with
   // arrivals and the selected stop if they aren't on the map already.
   const stopMarkers = useMemo(() => {
-    const seen = new Map<string, StopPoint & { onRoute?: boolean; seq?: number }>();
-    map.route?.stops.forEach((s) => seen.set(s.stop_id, { ...s, onRoute: true }));
-    map.stops?.forEach((s) => seen.set(s.stop_id, { ...seen.get(s.stop_id), ...s }));
+    const seen = new Map<string, StopPoint & { routeKey?: string; seq?: number }>();
+    // A stop on several routes takes the colour of the most prominent one (drawn last).
+    // Routes the answer didn't use are just a faint line, without stop markers.
+    routes
+      .filter((r) => styles.get(r.key)!.emphasis !== "faded")
+      .forEach((r) => r.stops.forEach((s) => seen.set(s.stop_id, { ...s, routeKey: r.key })));
+    values(map.stops).forEach((s) => seen.set(s.stop_id, { ...seen.get(s.stop_id), ...s }));
     for (const s of [...Object.values(map.arrivals ?? {}), map.selected_stop]) {
       if (s && !seen.has(s.stop_id)) seen.set(s.stop_id, s);
     }
@@ -160,7 +210,7 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
     // clickable where stops overlap (e.g. both sides of a road).
     const important = (s: StopPoint) => s.stop_id === map.selected_stop?.stop_id || !!map.arrivals?.[s.stop_id];
     return [...seen.values()].sort((a, b) => Number(important(a)) - Number(important(b)));
-  }, [map.route, map.stops, map.arrivals, map.selected_stop]);
+  }, [routes, styles, map.stops, map.arrivals, map.selected_stop]);
 
   const handlers = (stop: StopPoint) => ({ click: () => onSelect(stop) });
 
@@ -173,20 +223,30 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
       <FitToLayers map={map} />
       <ResizeWatcher />
 
-      {map.area && (
+      {Object.entries(map.areas ?? {}).map(([key, area]) => (
         <Circle
-          center={[map.area.lat, map.area.lon]}
-          radius={map.area.radius_m}
+          key={key}
+          center={[area.lat, area.lon]}
+          radius={area.radius_m}
           pathOptions={{ color: KMB_RED, weight: 1.5, dashArray: "6 6", fillOpacity: 0.05 }}
         />
-      )}
+      ))}
 
-      {map.route && (
-        <Polyline
-          positions={map.route.stops.map((s) => [s.lat, s.lon] as [number, number])}
-          pathOptions={{ color: KMB_RED, weight: 5, opacity: 0.75 }}
-        />
-      )}
+      {routes.map((r) => {
+        const { color, emphasis } = styles.get(r.key)!;
+        return (
+          <Polyline
+            key={r.key}
+            positions={r.stops.map((s) => [s.lat, s.lon] as [number, number])}
+            pathOptions={
+              emphasis === "faded"
+                ? { color, weight: 3, opacity: 0.55, dashArray: "4 8" }
+                : { color, weight: emphasis === "strong" ? 6 : 5, opacity: emphasis === "strong" ? 0.9 : 0.75 }
+            }
+          />
+        );
+      })}
+      <RouteLegend routes={routes} styles={styles} />
 
       {userCoords && (
         <CircleMarker
@@ -201,17 +261,19 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
       {stopMarkers.map((s) => {
         const selected = s.stop_id === selectedId;
         const hasEtas = s.stop_id in arrivals;
+        const route = s.routeKey ? styles.get(s.routeKey) : undefined;
+        const color = route && !hasEtas ? route.color : KMB_RED;
         const [name] = bilingual(lang, s.name_tc, s.name_en);
         return (
           <CircleMarker
             key={s.stop_id}
             center={[s.lat, s.lon]}
-            radius={selected || hasEtas ? 9 : s.onRoute ? 5 : 7}
+            radius={selected || hasEtas ? 9 : route ? 5 : 7}
             eventHandlers={handlers(s)}
             pathOptions={{
-              color: selected ? "#111827" : KMB_RED,
+              color: selected ? "#111827" : color,
               weight: selected ? 4 : 2,
-              fillColor: s.onRoute && !hasEtas ? "#ffffff" : KMB_RED,
+              fillColor: route && !hasEtas ? "#ffffff" : color,
               fillOpacity: 1,
             }}
           >
@@ -242,14 +304,14 @@ export default function BusMap({ map, userCoords, busy, onSelect, actionsFor, on
         />
       ))}
 
-      {map.place && (
-        <Marker position={[map.place.lat, map.place.lon]} icon={PIN_ICON}>
+      {Object.entries(map.places ?? {}).map(([key, place]) => (
+        <Marker key={key} position={[place.lat, place.lon]} icon={PIN_ICON}>
           {/* Always labelled, unless arrival badges need the room. */}
           <Tooltip key={String(lons.length > 0)} direction="top" offset={[0, -26]} permanent={!lons.length}>
-            {bilingual(lang, map.place.name_tc, map.place.name_en)[0]}
+            {bilingual(lang, place.name_tc, place.name_en)[0]}
           </Tooltip>
         </Marker>
-      )}
+      ))}
     </MapContainer>
   );
 }

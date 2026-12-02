@@ -83,21 +83,28 @@ UI → agent   click a stop  →  agent.setState({... map.selected_stop})
              →  RunAgentInput.state on the next message  →  graph state  →  system prompt
 ```
 
-Layers (`src/agui_demo/map_state.py`, typed in `ui/src/lib/map-state.ts`):
+Layers (`src/agui_demo/map_state.py`, typed in `ui/src/lib/map-state.ts`). Each one the
+tools draw is a collection keyed by id, so one question can show several of each, e.g. a
+journey: a pin at both ends, a search circle around each, every route looked up.
 
 | Layer | Written by | Drawn as |
 |---|---|---|
-| `route` | `get_route_stops`, `get_bus_eta` | red line through the route's stops |
+| `routes` | `get_route_stops`, `get_bus_eta` | a line per route, own colour, plus a legend |
 | `stops` | `find_stops`, `find_nearby_stops` | stop markers |
-| `area` | `find_nearby_stops` | dashed search circle |
-| `place` | `search_address` | pin with a label |
+| `areas` | `find_nearby_stops` | dashed search circles |
+| `places` | `search_address` | pins with labels |
 | `arrivals` | `get_bus_eta`, `get_stop_eta` | ETA badge per stop, ETAs in its popup |
 | `selected_stop` | the UI (stop click) | dark ring + "Selected stop" chip |
 
-- `merge_map` lets each tool update only its own layers, and lets parallel tool calls in
-  one step merge. `arrivals` merges per stop, so checking several stops adds up.
-- A route view and a place view clear each other's layers (`ROUTE_VIEW` / `PLACE_VIEW`
-  in `tools.py`); `agent_node` clears `arrivals` when a new question comes in.
+- **Per question:** everything drawn while answering one question adds up (`merge_map`
+  merges layers item by item, also across parallel tool calls). `agent_node` numbers
+  each new question (`question`); the first drawing for it starts a fresh map
+  (`add_drawing`, called by `tools_node`, which records `drawn_for`). A follow-up that
+  draws nothing ("how much is it?") leaves the map as it is.
+- **Recommended vs. looked-up routes:** the agent often looks up candidates it then
+  rejects. When it answers the question that drew the map, `agent_node` stores the drawn
+  route numbers its answer mentions in `answer_routes`; the UI draws those bold and the
+  others as faint dashed lines without stop markers (still in the legend).
 - The LLM still sees only the tools' text; `map_state.describe()` adds one line to the
   system prompt saying what's on the map and which stop the user selected, so "here"
   means that stop. The stop popup's buttons send such a question
@@ -114,7 +121,9 @@ Found by watching the event stream (ag-ui-langgraph 0.0.48):
   the Commands into one dict so the map updates as soon as the tools finish.
 - That output is shallow-merged into the snapshot, bypassing the `merge_map` reducer: a
   node returning `{"map": {"arrivals": ...}}` would briefly wipe the other layers in the
-  UI. Nodes therefore return the **whole** map (harmless under the reducer).
+  UI. Nodes therefore return the **whole** map (harmless under the reducer). Starting a
+  fresh map sets every layer explicitly (None if empty): a layer left out would survive
+  both merges.
 
 ## Gotcha: Ollama tool-call streaming
 

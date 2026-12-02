@@ -5,7 +5,7 @@ import { useCallback } from "react";
 import { UseAgentUpdate, useAgent, useCopilotKit } from "@copilotkit/react-core/v2";
 import { bilingual, useI18n } from "@/lib/i18n";
 import type { Coords } from "@/lib/location";
-import { hasLayers, readMap, type StopPoint } from "@/lib/map-state";
+import { hasLayers, readMap, values, type StopPoint } from "@/lib/map-state";
 
 // Leaflet needs `window`, so the map itself is client-only.
 const BusMap = dynamic(() => import("@/components/BusMap"), {
@@ -57,18 +57,19 @@ export function MapPanel({ agentId, userCoords }: { agentId: string; userCoords:
   const actionsFor = useCallback(
     (stop: StopPoint) => {
       const [name] = bilingual(lang, stop.name_tc, stop.name_en);
-      const actions = [{ label: t.map.busesHere, message: t.map.busesHereMessage(name) }];
-      const route = map.route;
-      if (route && route.stops.some((s) => s.stop_id === stop.stop_id)) {
-        const [dest] = bilingual(lang, route.dest_tc, route.dest_en);
-        actions.unshift({
-          label: t.map.routeHere(route.route),
-          message: t.map.routeHereMessage(route.route, dest, name),
-        });
-      }
-      return actions;
+      // Routes on the map that call here, those in the answer first; offer up to two.
+      const answer = new Set(map.answer_routes ?? []);
+      const routes = values(map.routes)
+        .filter((r) => r.stops.some((s) => s.stop_id === stop.stop_id))
+        .sort((a, b) => Number(answer.has(b.route)) - Number(answer.has(a.route)))
+        .slice(0, 2);
+      const actions = routes.map((r) => ({
+        label: t.map.routeHere(r.route),
+        message: t.map.routeHereMessage(r.route, bilingual(lang, r.dest_tc, r.dest_en)[0], name),
+      }));
+      return [...actions, { label: t.map.busesHere, message: t.map.busesHereMessage(name) }];
     },
-    [lang, t, map.route],
+    [lang, t, map.routes, map.answer_routes],
   );
 
   const [selectedName] = map.selected_stop ? bilingual(lang, map.selected_stop.name_tc, map.selected_stop.name_en) : [null];

@@ -14,17 +14,12 @@ from typing import Annotated
 
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import InjectedToolCallId, tool
-from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from agui_demo import als_api
 from agui_demo import kmb_api as api
 from agui_demo import map_state
 
-# Each question either follows a route or looks around a place; drawing one clears the other.
-# (Arrivals aren't part of either: they add up per question, see agent_node.)
-ROUTE_VIEW = {"stops": None, "area": None, "place": None}
-PLACE_VIEW = {"route": None}
 
 
 def _json(data: dict) -> str:
@@ -86,7 +81,7 @@ def get_route_stops(
     if not stops:
         return "No stops found for that route/direction/service_type."
     text = "\n".join(f"{s['seq']}. {s['name_en']} / {s['name_tc']} [stop_id={s['stop_id']}]" for s in stops)
-    return _draw(text, tool_call_id, **ROUTE_VIEW, route=map_state.route_layer(route, bound, service_type, stops))
+    return _draw(text, tool_call_id, routes=map_state.route_layer(route, bound, service_type, stops))
 
 
 @tool
@@ -143,7 +138,7 @@ def get_bus_eta(
             }
         ],
     )
-    layers = {**ROUTE_VIEW, "route": map_state.route_layer(route, bound, service_type, stops)}
+    layers = {"routes": map_state.route_layer(route, bound, service_type, stops)}
     if arrival:
         layers["arrivals"] = {arrival["stop_id"]: arrival}
     return _draw(_json(result), tool_call_id, **layers)
@@ -157,8 +152,8 @@ def find_stops(name: str, tool_call_id: Annotated[str, InjectedToolCallId]) -> s
     if not hits:
         return f"No stops matching {name!r}."
     text = "\n".join(f"{s['name_en']} / {s['name_tc']} [stop_id={s['stop']}]" for s in hits)
-    points = [p for s in hits if (p := map_state.stop_point(s["stop"]))]
-    return _draw(text, tool_call_id, **PLACE_VIEW, stops=points, area=None, place=None)
+    points = {s["stop"]: p for s in hits if (p := map_state.stop_point(s["stop"]))}
+    return _draw(text, tool_call_id, stops=points)
 
 
 @tool
@@ -166,7 +161,6 @@ def find_nearby_stops(
     latitude: float,
     longitude: float,
     tool_call_id: Annotated[str, InjectedToolCallId],
-    state: Annotated[dict, InjectedState],
     radius_m: int = 500,
 ) -> str | Command:
     """Find KMB/LWB bus stops near a GPS position (e.g. the user's current location),
@@ -183,13 +177,9 @@ def find_nearby_stops(
             ]
         }
     )
-    points = [p for s in hits if (p := map_state.stop_point(s["stop"], distance_m=s["distance_m"]))]
-    # Keep the search_address pin only if this search is centred on it.
-    place = (state.get("map") or {}).get("place")
-    if place and api.distance_m(latitude, longitude, place["lat"], place["lon"]) > 100:
-        place = None
+    points = {s["stop"]: p for s in hits if (p := map_state.stop_point(s["stop"], distance_m=s["distance_m"]))}
     area = {"lat": latitude, "lon": longitude, "radius_m": radius_m}
-    return _draw(text, tool_call_id, **PLACE_VIEW, stops=points, area=area, place=place)
+    return _draw(text, tool_call_id, stops=points, areas={map_state.point_key(latitude, longitude): area})
 
 
 @tool
@@ -287,7 +277,7 @@ def search_address(query: str, tool_call_id: Annotated[str, InjectedToolCallId],
         "lat": best["latitude"],
         "lon": best["longitude"],
     }
-    return _draw(text, tool_call_id, **PLACE_VIEW, place=place, stops=None, area=None)
+    return _draw(text, tool_call_id, places={map_state.point_key(place["lat"], place["lon"]): place})
 
 
 ALL_TOOLS = [

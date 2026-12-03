@@ -91,15 +91,20 @@ def route_stops(route: str, direction: str, service_type: str) -> list[dict]:
     bound = _normalise_direction(direction)
     data = _get(f"route-stop/{route.strip().upper()}/{DIRECTIONS[bound]}/{service_type}")
     stops = all_stops()
-    return [
-        {
-            "seq": int(rs["seq"]),
-            "stop_id": rs["stop"],
-            "name_en": stops.get(rs["stop"], {}).get("name_en", "?"),
-            "name_tc": stops.get(rs["stop"], {}).get("name_tc", "?"),
-        }
-        for rs in data
-    ]
+    rows = []
+    for rs in data:
+        s = stops.get(rs["stop"], {})
+        rows.append(
+            {
+                "seq": int(rs["seq"]),
+                "stop_id": rs["stop"],
+                "name_en": s.get("name_en", "?"),
+                "name_tc": s.get("name_tc", "?"),
+                "lat": float(s["lat"]) if s.get("lat") else None,
+                "lon": float(s["long"]) if s.get("long") else None,
+            }
+        )
+    return rows
 
 
 def route_eta(route: str, service_type: str) -> list[dict]:

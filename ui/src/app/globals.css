@@ -37,3 +37,32 @@ body {
   --ring: #e2001a;
   font-family: var(--font-sans);
 }
+
+/* Map (BusMap.tsx): Leaflet's divIcons are plain HTML, so they're styled here. */
+.leaflet-container {
+  font-family: var(--font-sans);
+}
+.map-eta-badge {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #e2001a;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+.map-eta-badge--left {
+  transform: translateX(-100%);
+}
+.map-eta-badge b {
+  font-weight: 900;
+  margin-right: 2px;
+}
+.map-pin {
+  font-size: 26px;
+  line-height: 28px;
+  text-align: center;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.4));
+}

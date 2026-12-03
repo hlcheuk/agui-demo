@@ -1,10 +1,11 @@
 "use client";
 
 import "@copilotkit/react-core/v2/styles.css";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   CopilotChat,
   CopilotKitProvider,
+  UseAgentUpdate,
   useAgent,
   useAgentContext,
   useConfigureSuggestions,
@@ -25,7 +26,9 @@ import { AssistantMessage, CardStep, RawToolStep, ReasoningMessage, WorkSummary 
 import { bilingual, CHAT_LABELS, I18nProvider, useI18n, type Lang } from "@/lib/i18n";
 import { describeLocation, useUserLocation, type Coords, type LocationStatus } from "@/lib/location";
 import { useModels } from "@/lib/models";
+import { hasLayers, readMap } from "@/lib/map-state";
 import { ModelPicker } from "@/components/ModelPicker";
+import { MapPanel } from "@/components/MapPanel";
 
 const AGENT_ID = "kmb_bus";
 
@@ -216,6 +219,7 @@ function NewChatButton({ onClear }: { onClear: () => void }) {
       onClick={() => {
         agent.abortRun();
         agent.setMessages([]);
+        agent.setState({}); // clears the shared map too
         // The server keeps history per thread, so start a new one. AbstractAgent exposes
         // threadId as a setter; mutating it in an event handler is intended.
         // eslint-disable-next-line react-hooks/immutability
@@ -236,7 +240,7 @@ function Header({ location, onClear }: { location: ReturnType<typeof useUserLoca
   const { t } = useI18n();
   return (
     <header className="bg-kmb text-white shadow-md">
-      <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-kmb shadow-sm">
           <BusIcon />
         </div>
@@ -262,24 +266,68 @@ function Header({ location, onClear }: { location: ReturnType<typeof useUserLoca
   );
 }
 
+// Wide screens show the map beside the chat; narrow ones above it, on demand.
+const WIDE = "(min-width: 1024px)";
+const subscribeWide = (fn: () => void) => {
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", fn);
+  return () => mq.removeEventListener("change", fn);
+};
+const useIsWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
+
+function MapToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={open}
+      className="flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 px-2.5 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+    >
+      🗺️ {open ? t.map.hide : t.map.show}
+    </button>
+  );
+}
+
+function Workspace({ chatKey, location }: { chatKey: number; location: ReturnType<typeof useUserLocation> }) {
+  const { models, selected, select } = useModels();
+  const wide = useIsWide();
+  const { agent } = useAgent({ agentId: AGENT_ID, updates: [UseAgentUpdate.OnStateChanged] });
+  // On a phone the map opens by itself once the agent draws something, until the user
+  // toggles it; then their choice sticks.
+  const [mapPref, setMapPref] = useState<boolean | null>(null);
+  const mapOpen = wide || (mapPref ?? hasLayers(readMap(agent.state)));
+  const map = <MapPanel agentId={AGENT_ID} userCoords={location.coords} />;
+
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1">
+      <div className="flex min-h-0 w-full flex-col bg-white shadow-sm lg:max-w-xl dark:bg-zinc-900">
+        <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
+          <div className="min-w-0 flex-1">
+            <ModelPicker models={models} selected={selected} onSelect={select} />
+          </div>
+          {!wide && <MapToggle open={mapOpen} onToggle={() => setMapPref(!mapOpen)} />}
+        </div>
+        {!wide && mapOpen && <div className="h-[40dvh] shrink-0 border-b border-zinc-200 dark:border-zinc-800">{map}</div>}
+        <div className="min-h-0 flex-1">
+          <BusChat key={chatKey} coords={location.coords} model={selected?.id ?? null} />
+        </div>
+      </div>
+      {wide && <div className="min-h-0 flex-1 border-l border-zinc-200 dark:border-zinc-800">{map}</div>}
+    </div>
+  );
+}
+
 export default function BusAssistant() {
   const location = useUserLocation(); // asks for GPS permission when the app starts
   // Remounting the chat starts a fresh conversation (CopilotChat creates a new thread id).
   const [chatKey, setChatKey] = useState(0);
-  const { models, selected, select } = useModels();
   return (
     <I18nProvider>
       <CopilotKitProvider runtimeUrl="/api/copilotkit" useSingleEndpoint>
         <main className="flex h-dvh flex-col bg-zinc-100 dark:bg-zinc-950">
           <Header location={location} onClear={() => setChatKey((k) => k + 1)} />
-          <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col bg-white shadow-sm dark:bg-zinc-900">
-            <div className="border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
-              <ModelPicker models={models} selected={selected} onSelect={select} />
-            </div>
-            <div className="min-h-0 flex-1">
-              <BusChat key={chatKey} coords={location.coords} model={selected?.id ?? null} />
-            </div>
-          </div>
+          <Workspace chatKey={chatKey} location={location} />
         </main>
       </CopilotKitProvider>
     </I18nProvider>
